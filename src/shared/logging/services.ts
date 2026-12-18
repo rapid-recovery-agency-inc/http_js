@@ -37,11 +37,17 @@ export interface Logger {
 /**
  * Recursively convert Error instances to plain serializable objects.
  * Error properties (name, message, stack, cause) are non-enumerable so
- * they would otherwise be lost during JSON serialization.
+ * they would otherwise be lost during JSON serialization. Enumerable
+ * custom fields (e.g. `isOperational`, `code`) are kept as well.
  */
 const errorsToPlain = (value: unknown): unknown => {
   if (value instanceof Error) {
+    const plain: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value)) {
+      plain[key] = errorsToPlain(val);
+    }
     return {
+      ...plain,
       name: value.name,
       message: value.message,
       stack: value.stack,
@@ -51,9 +57,14 @@ const errorsToPlain = (value: unknown): unknown => {
   if (Array.isArray(value)) {
     return value.map(errorsToPlain);
   }
-  if (value !== null && typeof value === 'object') {
+  // Only walk plain objects: class instances like Date rely on their own toJSON.
+  const proto =
+    value !== null && typeof value === 'object'
+      ? Object.getPrototypeOf(value)
+      : undefined;
+  if (proto === Object.prototype || proto === null) {
     const result: Record<string, unknown> = {};
-    for (const [key, val] of Object.entries(value)) {
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
       result[key] = errorsToPlain(val);
     }
     return result;
@@ -82,7 +93,7 @@ const mergeMeta = (...meta: unknown[]): Record<string, unknown> | undefined => {
       if (!result.args) {
         result.args = {};
       }
-      result.args[argIndex] = arg;
+      result.args[argIndex] = errorsToPlain(arg);
       argIndex++;
     }
   }
@@ -92,20 +103,33 @@ const mergeMeta = (...meta: unknown[]): Record<string, unknown> | undefined => {
 const logCache = new Map<string, Logger>();
 
 const HIGHEST_LOG_LEVEL = process.env.LOG_LEVEL ?? 'debug';
+const LOG_INLINE_ENABLED =
+  process.env.LOG_INLINE_ENABLED?.trim().toLowerCase() === 'true';
 
 const createLogTransports = (
   streamName: string,
   logInJSON = true,
 ): Transport[] => {
-  const transports: Transport[] = [];
+  return [
+    new winston.transports.Console({
+      level: HIGHEST_LOG_LEVEL,
+      format: createLogFormat(streamName, logInJSON),
+    }),
+  ];
+};
 
+/** @internal Exported for tests. */
+export const createLogFormat = (
+  streamName: string,
+  logInJSON: boolean,
+): winston.Logform.Format => {
   const labelFormat = winston.format.label({ label: streamName });
-  const logFormat = logInJSON
+  return logInJSON
     ? winston.format.combine(
         winston.format.timestamp(),
         labelFormat,
         winston.format.errors({ stack: true }),
-        winston.format.json({ space: 2 }),
+        winston.format.json({ space: LOG_INLINE_ENABLED ? 0 : 2 }),
       )
     : winston.format.combine(
         winston.format.timestamp(),
@@ -113,15 +137,6 @@ const createLogTransports = (
         winston.format.errors({ stack: true }),
         winston.format.simple(),
       );
-
-  transports.push(
-    new winston.transports.Console({
-      level: HIGHEST_LOG_LEVEL,
-      format: logFormat,
-    }),
-  );
-
-  return transports;
 };
 
 export const createLogger = (
