@@ -135,6 +135,44 @@ describe('logging', () => {
       });
     });
 
+    it('keeps name, message, stack, extra fields and cause of a nested Error in the JSON output', () => {
+      const { logger, transport } = createTestLogger('nested-error-json');
+      const error = Object.assign(new Error('boom'), {
+        cause: new TypeError('root'),
+        isOperational: true,
+      });
+      logger.error('with-error', { error });
+
+      const serialized = JSON.parse(
+        (transport.entries[0] as Record<symbol, string>)[
+          Symbol.for('message')
+        ]!,
+      );
+      expect(serialized.args['1'].error).toMatchObject({
+        name: 'Error',
+        message: 'boom',
+        stack: expect.stringContaining('Error: boom'),
+        isOperational: true,
+        cause: {
+          name: 'TypeError',
+          message: 'root',
+          stack: expect.any(String),
+        },
+      });
+    });
+
+    it('leaves non-Error class instances in meta to their own JSON serialization', () => {
+      const { logger, transport } = createTestLogger('meta-date');
+      logger.info('with-date', { at: new Date('2026-12-18T12:00:00.000Z') });
+
+      const serialized = JSON.parse(
+        (transport.entries[0] as Record<symbol, string>)[
+          Symbol.for('message')
+        ]!,
+      );
+      expect(serialized.args['1'].at).toBe('2026-12-18T12:00:00.000Z');
+    });
+
     it('serialises an Error passed as the sole first argument', () => {
       const { logger, transport } = createTestLogger('error-first');
       logger.error(new Error('fail'));
@@ -218,6 +256,42 @@ describe('logging', () => {
       expect(entry.message).toBe('');
       expect((entry as any).args['1']).toEqual({ key: 'value' });
       expect((entry as any).args['2']).toEqual({ extra: true });
+    });
+  });
+
+  describe('output layout', () => {
+    const originalInline = process.env.LOG_INLINE_ENABLED;
+    afterEach(() => {
+      if (originalInline === undefined) delete process.env.LOG_INLINE_ENABLED;
+      else process.env.LOG_INLINE_ENABLED = originalInline;
+    });
+
+    const formatLine = (streamName: string): string => {
+      let output = '';
+      jest.isolateModules(() => {
+        const {
+          createLogFormat: isolatedCreateLogFormat,
+        } = require('../services');
+        const info = isolatedCreateLogFormat(streamName, true).transform({
+          level: 'info',
+          message: 'hi',
+          context: 'test',
+        });
+        output = info[Symbol.for('message')];
+      });
+      return output;
+    };
+
+    it('pretty-prints JSON by default', () => {
+      delete process.env.LOG_INLINE_ENABLED;
+      expect(formatLine('layout-pretty')).toContain('\n');
+    });
+
+    it('writes JSON on one line when LOG_INLINE_ENABLED is true', () => {
+      process.env.LOG_INLINE_ENABLED = 'true';
+      const output = formatLine('layout-inline');
+      expect(output).toContain('"label":"layout-inline"');
+      expect(output).not.toContain('\n');
     });
   });
 });

@@ -8,6 +8,8 @@ The logger factory returns a `Logger` instance scoped to a stream name, with opt
 - Logger instances are created with a stream `label` field for easier filtering.
 - Logger instances are cached by stream name, so repeated calls with the same stream return the same logger instance.
 - Log level comes from `LOG_LEVEL`, falling back to `debug`.
+- JSON is pretty-printed by default; set `LOG_INLINE_ENABLED=true` to write each entry on one line (needed for line-based collectors such as syslog/CloudWatch).
+- Errors keep their `name`, `message`, `stack`, `cause` and custom fields, whether passed directly or nested in a meta object. Pass an error directly (`logger.error('op:error:', error)`) to put it under the top-level `error` key.
 - `createLogger(streamName, true)` emits JSON logs, while `createLogger(streamName, false)` emits simple line logs.
 
 ## Creating a logger
