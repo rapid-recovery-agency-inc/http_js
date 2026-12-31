@@ -19,6 +19,13 @@
 - [ ] **`Examples`** or usage snippets have been added where applicable
 - [ ] **`Dependencies`** have been reviewed and updated where required
 
+### Feature Flags associated with this PR:
+
+<!-- Required. Name every Feature Flag involved in this change, feature, or bug fix. If none applies, explain why. -->
+
+- Feature Flag name(s):
+- If no Feature Flag applies, explain why:
+
 ### Additional Notes
 
 - _Optional implementation details, migration notes, or rollout considerations_
